@@ -46,20 +46,29 @@
 // ---------------------------------------------------------------------
 // CONFIG — fill in before flashing
 // ---------------------------------------------------------------------
-static const char* WIFI_SSID           = "YOUR_WIFI_SSID";
-static const char* WIFI_PASSWORD       = "YOUR_WIFI_PASSWORD";
-
-static const char* PRINTER_IP          = "192.168.1.50";   // printer LAN IP
-static const uint16_t PRINTER_MQTT_PORT = 8883;             // fixed, Bambu LAN MQTT
-static const char* PRINTER_SERIAL      = "YOUR_PRINTER_SERIAL";
-static const char* PRINTER_ACCESS_CODE = "YOUR_ACCESS_CODE"; // MQTT password
-static const char* MQTT_USERNAME       = "bblp";             // fixed, Bambu LAN MQTT
-
-static const char* TELEGRAM_BOT_TOKEN  = "123456789:AA...your-bot-token...";
-static const char* TELEGRAM_CHAT_ID    = "123456789"; // your chat/group id
+// Sensitive values (WiFi, printer access code, Telegram token, etc.) live
+// in Config.h, which is gitignored. Copy Config.h.example to Config.h in
+// this same folder and fill in your own values before flashing.
+#include "Config.h"
 
 // Only re-notify percent progress every N points, to avoid spamming Telegram.
 static const int PERCENT_STEP = 10;
+
+// ---------------------------------------------------------------------
+// Debug logging — set to 0 to silence verbose output, keeping only the
+// existing error/status prints.
+// ---------------------------------------------------------------------
+#define DEBUG 1
+
+#if DEBUG
+  #define DEBUG_PRINT(...)   Serial.print(__VA_ARGS__)
+  #define DEBUG_PRINTLN(...) Serial.println(__VA_ARGS__)
+  #define DEBUG_PRINTF(...)  Serial.printf(__VA_ARGS__)
+#else
+  #define DEBUG_PRINT(...)
+  #define DEBUG_PRINTLN(...)
+  #define DEBUG_PRINTF(...)
+#endif
 
 // ---------------------------------------------------------------------
 // MQTT buffer sizing
@@ -123,11 +132,15 @@ void sendTelegramMessage(const String& text) {
   String payload = String("{\"chat_id\":\"") + TELEGRAM_CHAT_ID +
                     "\",\"text\":\"" + jsonEscape(text) + "\"}";
 
+  DEBUG_PRINTF("[Telegram] sending: %s\n", text.c_str());
+
   int code = https.POST(payload);
   if (code <= 0) {
     Serial.printf("[Telegram] POST failed: %s\n", https.errorToString(code).c_str());
   } else if (code != 200) {
     Serial.printf("[Telegram] HTTP %d: %s\n", code, https.getString().c_str());
+  } else {
+    DEBUG_PRINTLN("[Telegram] sent OK");
   }
   https.end();
 }
@@ -151,6 +164,7 @@ void connectWiFi() {
 
   if (WiFi.status() == WL_CONNECTED) {
     Serial.printf("WiFi connected, IP=%s\n", WiFi.localIP().toString().c_str());
+    DEBUG_PRINTF("[WiFi] RSSI=%ld dBm, free heap=%u bytes\n", WiFi.RSSI(), ESP.getFreeHeap());
   } else {
     Serial.println("WiFi connect timed out, will retry.");
   }
@@ -160,6 +174,8 @@ void connectWiFi() {
 // MQTT: handle an incoming "report" message
 // ---------------------------------------------------------------------
 void handleReport(byte* payload, unsigned int length) {
+  DEBUG_PRINTF("[MQTT] report received, %u bytes, free heap=%u\n", length, ESP.getFreeHeap());
+
   // Only pull out the fields we care about; this keeps the JSON
   // document small even though the printer's full report is much
   // larger (AMS state, HMS codes, per-nozzle data, etc).
@@ -197,6 +213,10 @@ void handleReport(byte* payload, unsigned int length) {
   float nozzleTarget    = print["nozzle_target_temper"] | NAN;
   float bedTemp         = print["bed_temper"] | NAN;
   float bedTarget       = print["bed_target_temper"] | NAN;
+
+  DEBUG_PRINTF("[MQTT] state=%s percent=%d error=%s nozzle=%.0f/%.0fC bed=%.0f/%.0fC remaining=%ldmin task=%s\n",
+               gcodeState.c_str(), percent, printError.c_str(),
+               nozzleTemp, nozzleTarget, bedTemp, bedTarget, remainingMin, taskName);
 
   // 1) notify on state transitions (IDLE -> RUNNING, RUNNING -> FINISH, etc.)
   if (gcodeState.length() && gcodeState != lastGcodeState) {
@@ -237,6 +257,7 @@ void handleReport(byte* payload, unsigned int length) {
 }
 
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
+  DEBUG_PRINTF("[MQTT] message on topic \"%s\" (%u bytes)\n", topic, length);
   if (reportTopic.equals(topic)) {
     handleReport(payload, length);
   }
@@ -246,17 +267,22 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 // MQTT: (re)connect
 // ---------------------------------------------------------------------
 bool connectMqtt() {
-  Serial.println("Connecting to printer MQTT...");
-
   String clientId = "esp8266-b2t-" + String(ESP.getChipId(), HEX);
+  Serial.printf("Connecting to printer MQTT at %s:%u as \"%s\"...\n",
+                PRINTER_IP, PRINTER_MQTT_PORT, clientId.c_str());
+
   bool ok = mqttClient.connect(clientId.c_str(), MQTT_USERNAME, PRINTER_ACCESS_CODE);
 
   if (!ok) {
+    // rc meanings (PubSubClient): -4 timeout, -3 connection lost,
+    // -2 connect failed, -1 disconnected, 1-5 broker-side rejections
+    // (e.g. 4/5 = bad credentials, i.e. wrong access code).
     Serial.printf("MQTT connect failed, rc=%d\n", mqttClient.state());
     return false;
   }
 
   Serial.println("MQTT connected.");
+  DEBUG_PRINTF("[MQTT] subscribing to \"%s\"\n", reportTopic.c_str());
   mqttClient.subscribe(reportTopic.c_str());
 
   // Ask the printer to push a full status report right away, instead of
@@ -279,9 +305,11 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println("\nBambu2Telegram starting...");
+  DEBUG_PRINTF("[Setup] chip ID=%08X, free heap=%u bytes\n", ESP.getChipId(), ESP.getFreeHeap());
 
   reportTopic  = String("device/") + PRINTER_SERIAL + "/report";
   requestTopic = String("device/") + PRINTER_SERIAL + "/request";
+  DEBUG_PRINTF("[Setup] reportTopic=%s requestTopic=%s\n", reportTopic.c_str(), requestTopic.c_str());
 
   connectWiFi();
 
@@ -300,6 +328,10 @@ void setup() {
   mqttClient.setSocketTimeout(10);
 }
 
+#if DEBUG
+unsigned long lastHeartbeat = 0;
+#endif
+
 void loop() {
   connectWiFi();
 
@@ -312,4 +344,16 @@ void loop() {
   } else {
     mqttClient.loop();
   }
+
+#if DEBUG
+  unsigned long now = millis();
+  if (now - lastHeartbeat > 30000) {
+    lastHeartbeat = now;
+    Serial.printf("[Heartbeat] uptime=%lus wifi=%s mqtt=%s rssi=%ld free heap=%u\n",
+                  now / 1000,
+                  WiFi.status() == WL_CONNECTED ? "up" : "down",
+                  mqttClient.connected() ? "up" : "down",
+                  WiFi.RSSI(), ESP.getFreeHeap());
+  }
+#endif
 }
