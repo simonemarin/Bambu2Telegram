@@ -280,7 +280,9 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 // MQTT: (re)connect
 // ---------------------------------------------------------------------
 bool connectMqtt() {
-  String clientId = "esp8266-b2t-" + String(ESP.getChipId(), HEX);
+  // Unique per attempt (not just per chip) so a lingering session on the
+  // broker from a previous dropped connection can't collide with this one.
+  String clientId = "esp8266-b2t-" + String(ESP.getChipId(), HEX) + "-" + String(millis(), HEX);
   Serial.printf("Connecting to printer MQTT at %s:%u as \"%s\"...\n",
                 PRINTER_IP, PRINTER_MQTT_PORT, clientId.c_str());
 
@@ -350,16 +352,23 @@ void setup() {
 unsigned long lastHeartbeat = 0;
 #endif
 
+bool wasMqttConnected = false;
+
 void loop() {
   connectWiFi();
 
   if (!mqttClient.connected()) {
+    if (wasMqttConnected) {
+      Serial.printf("[MQTT] connection lost, rc=%d\n", mqttClient.state());
+      wasMqttConnected = false;
+    }
     unsigned long now = millis();
     if (now - lastReconnectAttempt > 5000) {
       lastReconnectAttempt = now;
       connectMqtt();
     }
   } else {
+    wasMqttConnected = true;
     mqttClient.loop();
   }
 
