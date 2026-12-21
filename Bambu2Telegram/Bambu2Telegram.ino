@@ -282,8 +282,8 @@ bool connectMqtt() {
   }
 
   Serial.println("MQTT connected.");
-  DEBUG_PRINTF("[MQTT] subscribing to \"%s\"\n", reportTopic.c_str());
-  mqttClient.subscribe(reportTopic.c_str());
+  bool subOk = mqttClient.subscribe(reportTopic.c_str());
+  Serial.printf("[MQTT] subscribe to \"%s\": %s\n", reportTopic.c_str(), subOk ? "OK" : "FAILED");
 
   // Ask the printer to push a full status report right away, instead of
   // waiting for its next periodic update.
@@ -293,7 +293,8 @@ bool connectMqtt() {
   pushing["command"] = "pushall";
   String reqPayload;
   serializeJson(req, reqPayload);
-  mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
+  bool pubOk = mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
+  Serial.printf("[MQTT] publish pushall to \"%s\": %s\n", requestTopic.c_str(), pubOk ? "OK" : "FAILED");
 
   return true;
 }
@@ -312,6 +313,10 @@ void setup() {
   DEBUG_PRINTF("[Setup] reportTopic=%s requestTopic=%s\n", reportTopic.c_str(), requestTopic.c_str());
 
   connectWiFi();
+
+  if (WiFi.status() == WL_CONNECTED) {
+    sendTelegramMessage("Bambu2Telegram started.\nIP: " + WiFi.localIP().toString());
+  }
 
   // Bambu's LAN MQTT broker uses a self-signed certificate, so full
   // chain validation isn't possible without pinning it. setInsecure()
