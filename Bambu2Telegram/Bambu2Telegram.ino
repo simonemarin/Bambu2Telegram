@@ -285,6 +285,15 @@ bool connectMqtt() {
   bool subOk = mqttClient.subscribe(reportTopic.c_str());
   Serial.printf("[MQTT] subscribe to \"%s\": %s\n", reportTopic.c_str(), subOk ? "OK" : "FAILED");
 
+#if DEBUG
+  // Temporary diagnostic: subscribe to everything so we can see the real
+  // topic names the broker publishes, in case reportTopic doesn't match
+  // (e.g. a typo'd PRINTER_SERIAL in Config.h). Remove once the correct
+  // topic is confirmed.
+  bool wildcardOk = mqttClient.subscribe("#");
+  Serial.printf("[MQTT] diagnostic wildcard subscribe to \"#\": %s\n", wildcardOk ? "OK" : "FAILED");
+#endif
+
   // Ask the printer to push a full status report right away, instead of
   // waiting for its next periodic update.
   StaticJsonDocument<128> req;
