@@ -20,15 +20,23 @@
        Mode" (or just note the Access Code shown there; LAN Only Mode is
        not strictly required, but recommended so the printer doesn't also
        depend on Bambu's cloud).
-    2. Note the Access Code and the printer's Serial Number (Settings ->
+    2. Also enable "Developer Mode" (on recent firmware this is a
+       separate toggle from LAN Only Mode, usually in the same
+       Settings -> WLAN screen or under Settings -> General). Without
+       it, the printer's local MQTT broker accepts connections and
+       subscriptions just fine but never actually publishes any report
+       data — the most common cause of "connects/subscribes OK, but no
+       messages ever arrive".
+    3. Note the Access Code and the printer's Serial Number (Settings ->
        Device, or the sticker on the unit). Both go in the config block
        below. The serial is the long alphanumeric device ID, NOT any
        short model code printed elsewhere on the unit/box. If MQTT
-       connects/subscribes fine but no reports ever arrive, double-check
-       this value: try temporarily subscribing to "#" instead of
-       reportTopic in connectMqtt() to see the real topic names the
-       broker publishes and compare.
-    3. Find the printer's LAN IP address (router DHCP table, or
+       connects/subscribes fine but no reports ever arrive (and
+       Developer Mode is already on), double-check this value: try
+       temporarily subscribing to "#" instead of reportTopic in
+       connectMqtt() to see the real topic names the broker publishes
+       and compare.
+    4. Find the printer's LAN IP address (router DHCP table, or
        Settings -> WLAN on the printer).
 
   Memory note: TLS on an ESP8266 is tight on RAM, and the Bambu printer's
