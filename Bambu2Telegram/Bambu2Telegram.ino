@@ -22,7 +22,12 @@
        depend on Bambu's cloud).
     2. Note the Access Code and the printer's Serial Number (Settings ->
        Device, or the sticker on the unit). Both go in the config block
-       below.
+       below. The serial is the long alphanumeric device ID, NOT any
+       short model code printed elsewhere on the unit/box. If MQTT
+       connects/subscribes fine but no reports ever arrive, double-check
+       this value: try temporarily subscribing to "#" instead of
+       reportTopic in connectMqtt() to see the real topic names the
+       broker publishes and compare.
     3. Find the printer's LAN IP address (router DHCP table, or
        Settings -> WLAN on the printer).
 
@@ -284,15 +289,6 @@ bool connectMqtt() {
   Serial.println("MQTT connected.");
   bool subOk = mqttClient.subscribe(reportTopic.c_str());
   Serial.printf("[MQTT] subscribe to \"%s\": %s\n", reportTopic.c_str(), subOk ? "OK" : "FAILED");
-
-#if DEBUG
-  // Temporary diagnostic: subscribe to everything so we can see the real
-  // topic names the broker publishes, in case reportTopic doesn't match
-  // (e.g. a typo'd PRINTER_SERIAL in Config.h). Remove once the correct
-  // topic is confirmed.
-  bool wildcardOk = mqttClient.subscribe("#");
-  Serial.printf("[MQTT] diagnostic wildcard subscribe to \"#\": %s\n", wildcardOk ? "OK" : "FAILED");
-#endif
 
   // Ask the printer to push a full status report right away, instead of
   // waiting for its next periodic update.
