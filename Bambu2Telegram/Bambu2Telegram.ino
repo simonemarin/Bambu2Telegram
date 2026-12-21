@@ -321,6 +321,7 @@ void setup() {
   Serial.begin(115200);
   delay(200);
   Serial.println("\nBambu2Telegram starting...");
+  Serial.printf("[Setup] reset reason: %s\n", ESP.getResetReason().c_str());
   DEBUG_PRINTF("[Setup] chip ID=%08X, free heap=%u bytes\n", ESP.getChipId(), ESP.getFreeHeap());
 
   reportTopic  = String("device/") + PRINTER_SERIAL + "/report";
@@ -363,7 +364,7 @@ void loop() {
       wasMqttConnected = false;
     }
     unsigned long now = millis();
-    if (now - lastReconnectAttempt > 5000) {
+    if (now - lastReconnectAttempt > 15000) {
       lastReconnectAttempt = now;
       connectMqtt();
     }
