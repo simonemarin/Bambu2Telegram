@@ -302,16 +302,20 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 // on older X1/P1 models -- re-requesting periodically is needed to get
 // fresh gcode_state/temperature/percent snapshots.
 unsigned long lastPushAllRequest = 0;
+unsigned long pushAllSeq = 0;
 
 void requestPushAll() {
+  // A unique sequence_id per request -- reusing "0" every time risks the
+  // printer treating repeats as an already-handled request and ignoring
+  // them silently.
   StaticJsonDocument<128> req;
   JsonObject pushing = req["pushing"].to<JsonObject>();
-  pushing["sequence_id"] = "0";
+  pushing["sequence_id"] = String(++pushAllSeq);
   pushing["command"] = "pushall";
   String reqPayload;
   serializeJson(req, reqPayload);
   bool pubOk = mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
-  Serial.printf("[MQTT] publish pushall to \"%s\": %s\n", requestTopic.c_str(), pubOk ? "OK" : "FAILED");
+  Serial.printf("[MQTT] publish pushall (seq=%lu) to \"%s\": %s\n", pushAllSeq, requestTopic.c_str(), pubOk ? "OK" : "FAILED");
   lastPushAllRequest = millis();
 }
 
