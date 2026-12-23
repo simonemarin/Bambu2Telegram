@@ -80,7 +80,12 @@ static const int PERCENT_STEP = 10;
 // ---------------------------------------------------------------------
 // MQTT buffer sizing
 // ---------------------------------------------------------------------
-#define MQTT_RX_BUFFER_SIZE 8192
+// Newer multi-tool/AMS-heavy models (e.g. H2S) send a much richer
+// push_status payload than older X1/P1 docs assume (device/job/2D/3D
+// telemetry, full per-tray AMS detail) -- large enough that PubSubClient
+// silently drops it if the buffer is too small, with no error at all.
+// The ESP32's RAM headroom makes a generous buffer cheap here.
+#define MQTT_RX_BUFFER_SIZE 20480
 
 // ---------------------------------------------------------------------
 // Globals
