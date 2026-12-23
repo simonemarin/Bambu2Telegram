@@ -276,6 +276,19 @@ void handleReport(byte* payload, unsigned int length) {
 
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
   DEBUG_PRINTF("[MQTT] message on topic \"%s\" (%u bytes)\n", topic, length);
+#if DEBUG
+  // Temporary diagnostic: dump the raw payload so we can see the real
+  // field names/structure the printer sends, since deserializeJson()
+  // parses in place and would otherwise leave us nothing to print
+  // afterwards. Remove once field names are confirmed.
+  if (reportTopic.equals(topic)) {
+    Serial.print("[MQTT] raw: ");
+    for (unsigned int i = 0; i < length; i++) {
+      Serial.write(payload[i]);
+    }
+    Serial.println();
+  }
+#endif
   if (reportTopic.equals(topic)) {
     handleReport(payload, length);
   }
