@@ -58,8 +58,8 @@
 // this same folder and fill in your own values before flashing.
 #include "Config.h"
 
-// Only re-notify percent progress every N points, to avoid spamming Telegram.
-static const int PERCENT_STEP = 10;
+// How often to send a status report, regardless of state changes.
+static const unsigned long PERIODIC_REPORT_INTERVAL_MS = 2UL * 60 * 60 * 1000; // 2 hours
 
 // ---------------------------------------------------------------------
 // Debug logging -- set to 0 to silence verbose output, keeping only the
@@ -100,7 +100,17 @@ String requestTopic;
 String lastGcodeState = "";
 String lastPrintError = "";
 String lastHmsKey = "";
-int lastNotifiedPercent = -1;
+
+// most recently seen status, cached for the periodic report (which must
+// work even if no new MQTT message has arrived in a while)
+String lastKnownTaskName = "";
+int lastKnownPercent = -1;
+long lastKnownRemainingMin = -1;
+float lastKnownNozzleTemp = NAN;
+float lastKnownNozzleTarget = NAN;
+float lastKnownBedTemp = NAN;
+float lastKnownBedTarget = NAN;
+unsigned long lastPeriodicReport = 0;
 
 unsigned long lastReconnectAttempt = 0;
 bool ethBegun = false;
@@ -251,7 +261,6 @@ void handleReport(byte* payload, unsigned int length) {
     }
     sendTelegramMessage(msg);
     lastGcodeState = gcodeState;
-    lastNotifiedPercent = -1; // reset progress tracker for the new job/state
   }
 
   // 2) notify on a new (non-empty) print error code
@@ -284,24 +293,37 @@ void handleReport(byte* payload, unsigned int length) {
   }
   lastHmsKey = hmsKey;
 
-  // 3) notify on progress, every PERCENT_STEP percent, only while printing
-  if (gcodeState == "RUNNING" && percent >= 0) {
-    int bucket = (percent / PERCENT_STEP) * PERCENT_STEP;
-    if (bucket != lastNotifiedPercent) {
-      String msg = "Progress: " + String(percent) + "%";
-      if (remainingMin >= 0) {
-        msg += " (" + String(remainingMin) + " min left)";
-      }
-      if (!isnan(nozzleTemp)) {
-        msg += "\nNozzle: " + String(nozzleTemp, 0) + "/" + String(nozzleTarget, 0) + "C";
-      }
-      if (!isnan(bedTemp)) {
-        msg += "  Bed: " + String(bedTemp, 0) + "/" + String(bedTarget, 0) + "C";
-      }
-      sendTelegramMessage(msg);
-      lastNotifiedPercent = bucket;
+  // cache the latest known values so the periodic report (sent from loop(),
+  // possibly long after this message) always has fresh data to show
+  lastKnownTaskName = String(taskName);
+  lastKnownPercent = percent;
+  lastKnownRemainingMin = remainingMin;
+  lastKnownNozzleTemp = nozzleTemp;
+  lastKnownNozzleTarget = nozzleTarget;
+  lastKnownBedTemp = bedTemp;
+  lastKnownBedTarget = bedTarget;
+}
+
+// builds and sends the periodic full-status report, using the cached
+// "last known" values since loop() may call this between MQTT messages
+void sendPeriodicReport() {
+  String msg = "Status report\nState: " + (lastGcodeState.length() ? lastGcodeState : String("unknown"));
+  if (lastKnownTaskName.length()) {
+    msg += "\nJob: " + lastKnownTaskName;
+  }
+  if (lastKnownPercent >= 0) {
+    msg += "\nProgress: " + String(lastKnownPercent) + "%";
+    if (lastKnownRemainingMin >= 0) {
+      msg += " (" + String(lastKnownRemainingMin) + " min left)";
     }
   }
+  if (!isnan(lastKnownNozzleTemp)) {
+    msg += "\nNozzle: " + String(lastKnownNozzleTemp, 0) + "/" + String(lastKnownNozzleTarget, 0) + "C";
+  }
+  if (!isnan(lastKnownBedTemp)) {
+    msg += "  Bed: " + String(lastKnownBedTemp, 0) + "/" + String(lastKnownBedTarget, 0) + "C";
+  }
+  sendTelegramMessage(msg);
 }
 
 void mqttCallback(char* topic, byte* payload, unsigned int length) {
@@ -415,6 +437,8 @@ void setup() {
   mqttClient.setBufferSize(MQTT_RX_BUFFER_SIZE);
   mqttClient.setKeepAlive(30);
   mqttClient.setSocketTimeout(10);
+
+  lastPeriodicReport = millis(); // first periodic report fires after a full interval, not immediately
 }
 
 #if DEBUG
@@ -446,6 +470,11 @@ void loop() {
     if (millis() - lastPushAllRequest > 300000) {
       requestPushAll();
     }
+  }
+
+  if (millis() - lastPeriodicReport > PERIODIC_REPORT_INTERVAL_MS) {
+    lastPeriodicReport = millis();
+    sendPeriodicReport();
   }
 
 #if DEBUG
