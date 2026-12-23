@@ -251,6 +251,9 @@ void handleReport(byte* payload, unsigned int length) {
     }
     sendTelegramMessage(msg);
     lastGcodeState = gcodeState;
+    if (gcodeState == "RUNNING") {
+      lastPeriodicReport = millis(); // restart the 2h timer from the start of this print
+    }
   }
 
   // 2) notify on a new (non-empty) print error code
@@ -427,7 +430,7 @@ void loop() {
     mqttClient.loop();
   }
 
-  if (millis() - lastPeriodicReport > PERIODIC_REPORT_INTERVAL_MS) {
+  if (lastGcodeState == "RUNNING" && millis() - lastPeriodicReport > PERIODIC_REPORT_INTERVAL_MS) {
     lastPeriodicReport = millis();
     sendPeriodicReport();
   }
