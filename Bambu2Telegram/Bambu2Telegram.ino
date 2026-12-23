@@ -100,6 +100,7 @@ String requestTopic;
 // last-seen values, used to detect changes worth notifying about
 String lastGcodeState = "";
 String lastPrintError = "";
+String lastHmsKey = "";
 int lastNotifiedPercent = -1;
 
 unsigned long lastReconnectAttempt = 0;
@@ -204,6 +205,7 @@ void handleReport(byte* payload, unsigned int length) {
   filterPrint["bed_target_temper"]  = true;
   filterPrint["nozzle_target_temper"] = true;
   filterPrint["wifi_signal"]        = true;
+  filterPrint["hms"]                = true;
 
   JsonDocument doc;
   DeserializationError err = deserializeJson(
@@ -248,6 +250,29 @@ void handleReport(byte* payload, unsigned int length) {
     sendTelegramMessage(msg);
   }
   lastPrintError = printError;
+
+  // 2b) notify on HMS alerts (the specific fault behind a PAUSE, e.g.
+  // filament jam/runout) -- print_error alone is usually just "0" even
+  // when gcode_state is PAUSE, so this is where the real reason shows up.
+  JsonArray hmsArr = print["hms"];
+  String hmsKey = "";
+  if (!hmsArr.isNull()) {
+    for (JsonObject h : hmsArr) {
+      uint32_t attr = h["attr"] | 0;
+      uint32_t code = h["code"] | 0;
+      char buf[24];
+      snprintf(buf, sizeof(buf), "HMS_%04X_%04X_%04X_%04X",
+               (unsigned)(attr >> 16), (unsigned)(attr & 0xFFFF),
+               (unsigned)(code >> 16), (unsigned)(code & 0xFFFF));
+      if (hmsKey.length()) hmsKey += ", ";
+      hmsKey += buf;
+    }
+  }
+  if (hmsKey.length() && hmsKey != lastHmsKey) {
+    sendTelegramMessage("Printer alert: " + hmsKey +
+                         "\n(look up this code on the printer's screen or Bambu's HMS code list for details)");
+  }
+  lastHmsKey = hmsKey;
 
   // 3) notify on progress, every PERCENT_STEP percent, only while printing
   if (gcodeState == "RUNNING" && percent >= 0) {
