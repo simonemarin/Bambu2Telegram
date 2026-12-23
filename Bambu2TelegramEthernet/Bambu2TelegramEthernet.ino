@@ -111,7 +111,10 @@ void connectEthernet() {
 
   if (!ethBegun) {
     Serial.println("Starting Ethernet (ETH.begin())...");
-    ETH.begin(ETH_PHY_ADDR, ETH_PHY_POWER, ETH_PHY_MDC, ETH_PHY_MDIO, ETH_PHY_TYPE, ETH_CLK_MODE);
+    // arduino-esp32 core 3.x reordered ETH.begin()'s parameters to
+    // (type, phy_addr, mdc, mdio, power, clk_mode) -- note this differs
+    // from the 2.x signature (phy_addr, power, mdc, mdio, type, clk_mode).
+    ETH.begin(ETH_PHY_TYPE, ETH_PHY_ADDR, ETH_PHY_MDC, ETH_PHY_MDIO, ETH_PHY_POWER, ETH_CLK_MODE);
     ethBegun = true;
   }
 
