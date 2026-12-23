@@ -295,6 +295,27 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 }
 
 // ---------------------------------------------------------------------
+// MQTT: ask the printer for a full status report
+// ---------------------------------------------------------------------
+// On some firmware (seen on an H2S), a single pushall at connect time
+// doesn't keep continuous push_status reports flowing the way it does
+// on older X1/P1 models -- re-requesting periodically is needed to get
+// fresh gcode_state/temperature/percent snapshots.
+unsigned long lastPushAllRequest = 0;
+
+void requestPushAll() {
+  StaticJsonDocument<128> req;
+  JsonObject pushing = req["pushing"].to<JsonObject>();
+  pushing["sequence_id"] = "0";
+  pushing["command"] = "pushall";
+  String reqPayload;
+  serializeJson(req, reqPayload);
+  bool pubOk = mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
+  Serial.printf("[MQTT] publish pushall to \"%s\": %s\n", requestTopic.c_str(), pubOk ? "OK" : "FAILED");
+  lastPushAllRequest = millis();
+}
+
+// ---------------------------------------------------------------------
 // MQTT: (re)connect
 // ---------------------------------------------------------------------
 bool connectMqtt() {
@@ -320,16 +341,7 @@ bool connectMqtt() {
   bool subOk = mqttClient.subscribe(reportTopic.c_str());
   Serial.printf("[MQTT] subscribe to \"%s\": %s\n", reportTopic.c_str(), subOk ? "OK" : "FAILED");
 
-  // Ask the printer to push a full status report right away, instead of
-  // waiting for its next periodic update.
-  StaticJsonDocument<128> req;
-  JsonObject pushing = req["pushing"].to<JsonObject>();
-  pushing["sequence_id"] = "0";
-  pushing["command"] = "pushall";
-  String reqPayload;
-  serializeJson(req, reqPayload);
-  bool pubOk = mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
-  Serial.printf("[MQTT] publish pushall to \"%s\": %s\n", requestTopic.c_str(), pubOk ? "OK" : "FAILED");
+  requestPushAll();
 
   return true;
 }
@@ -404,6 +416,10 @@ void loop() {
   } else {
     wasMqttConnected = true;
     mqttClient.loop();
+
+    if (millis() - lastPushAllRequest > 15000) {
+      requestPushAll();
+    }
   }
 
 #if DEBUG
