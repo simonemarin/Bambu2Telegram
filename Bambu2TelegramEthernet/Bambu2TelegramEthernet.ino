@@ -297,21 +297,23 @@ void mqttCallback(char* topic, byte* payload, unsigned int length) {
 // ---------------------------------------------------------------------
 // MQTT: ask the printer for a full status report
 // ---------------------------------------------------------------------
-// On some firmware (seen on an H2S), a single pushall at connect time
-// doesn't keep continuous push_status reports flowing the way it does
-// on older X1/P1 models -- re-requesting periodically is needed to get
-// fresh gcode_state/temperature/percent snapshots.
+// Per https://github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md, the
+// pushall request needs "version" and "push_target" fields -- without
+// them the printer can silently ignore the request. Once this succeeds,
+// the printer streams push_status reports on its own (continuously on
+// X1, with only changed fields on P1); no periodic re-request needed.
+// The docs explicitly warn against polling pushall faster than every
+// ~5 minutes on P1-class hardware due to performance limits.
 unsigned long lastPushAllRequest = 0;
 unsigned long pushAllSeq = 0;
 
 void requestPushAll() {
-  // A unique sequence_id per request -- reusing "0" every time risks the
-  // printer treating repeats as an already-handled request and ignoring
-  // them silently.
   StaticJsonDocument<128> req;
   JsonObject pushing = req["pushing"].to<JsonObject>();
   pushing["sequence_id"] = String(++pushAllSeq);
   pushing["command"] = "pushall";
+  pushing["version"] = 1;
+  pushing["push_target"] = 1;
   String reqPayload;
   serializeJson(req, reqPayload);
   bool pubOk = mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
@@ -421,7 +423,10 @@ void loop() {
     wasMqttConnected = true;
     mqttClient.loop();
 
-    if (millis() - lastPushAllRequest > 15000) {
+    // Safety-net fallback only, not the main mechanism -- the printer
+    // should stream push_status on its own after the initial pushall.
+    // Kept well above the docs' ~5 minute minimum poll interval.
+    if (millis() - lastPushAllRequest > 300000) {
       requestPushAll();
     }
   }
