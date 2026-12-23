@@ -301,11 +301,16 @@ bool connectMqtt() {
   Serial.printf("[MQTT] subscribe to \"%s\": %s\n", reportTopic.c_str(), subOk ? "OK" : "FAILED");
 
   // Ask the printer to push a full status report right away, instead of
-  // waiting for its next periodic update.
+  // waiting for its next periodic update. Per the OpenBambuAPI protocol
+  // docs (github.com/Doridian/OpenBambuAPI/blob/main/mqtt.md), "version"
+  // and "push_target" are required fields here -- without them the
+  // printer can silently ignore the request on some firmware.
   StaticJsonDocument<128> req;
   JsonObject pushing = req["pushing"].to<JsonObject>();
   pushing["sequence_id"] = "0";
   pushing["command"] = "pushall";
+  pushing["version"] = 1;
+  pushing["push_target"] = 1;
   String reqPayload;
   serializeJson(req, reqPayload);
   bool pubOk = mqttClient.publish(requestTopic.c_str(), reqPayload.c_str());
