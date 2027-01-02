@@ -32,7 +32,9 @@ and sends a Telegram message when one of these happens:
 - a new, non-zero print error code appears
 - an HMS alert appears (the specific fault behind a pause — filament
   jam/runout, etc. — since `print_error` alone is often just `"0"`
-  even while paused)
+  even while paused), translated from the raw `HMS_xxxx_xxxx_xxxx_xxxx`
+  code into its official English description via a built-in lookup
+  table (see [HMS error code translation](#hms-error-code-translation))
 - a periodic full status report, sent every 2 hours while a print is
   running, so you get an update even if nothing has changed
 
@@ -119,6 +121,43 @@ code, Telegram token) out of the sketch itself, in a gitignored
 get committed — only `Config.h.example` (with placeholder values) is
 tracked in the repo.
 
+## HMS error code translation
+
+Both sketches include `HmsCodes.h`, a generated lookup table that turns
+a raw HMS code like `HMS_1200_7000_0001_0001` into its official English
+description (e.g. "AMS1 filament speed and length error") before
+sending it to Telegram. Codes not in the table still show up as the
+raw `HMS_xxxx_xxxx_xxxx_xxxx` string, with a note to check the
+printer's screen or Bambu's HMS code list.
+
+**Source of the data:** Bambu Lab's own wiki
+([wiki.bambulab.com/en/hms/home](https://wiki.bambulab.com/en/hms/home))
+documents these codes, but blocks automated fetches, so the table is
+instead generated from OrcaSlicer's Bambu Lab HMS translation files
+(`resources/hms/hms_en_*.json` in
+[github.com/OrcaSlicer/OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer))
+— the same official code → description data Bambu's own slicer
+software ships with. OrcaSlicer currently publishes 7 snapshots of this
+data; rather than being separate per-printer-model tables, they overlap
+90–99% with each other (successive snapshots of essentially the same
+cross-model database), so `tools/generate_hms_codes.py` merges all 7,
+keeping the newest available wording for each code. That gives ~5,200
+unique codes and the broadest practical coverage for any one printer
+model, H2S included, without needing to know which single snapshot
+"belongs" to it.
+
+To regenerate `HmsCodes.h` (e.g. once Bambu/OrcaSlicer adds more
+codes), run:
+
+```sh
+python tools/generate_hms_codes.py
+```
+
+This fetches the latest snapshots from GitHub and overwrites
+`Bambu2Telegram/HmsCodes.h` and `Bambu2TelegramEthernet/HmsCodes.h`
+(both sketches need their own copy, since Arduino sketches don't share
+files across folders).
+
 ## Notes and caveats
 
 - **Only the Ethernet/ESP32 variant has been tested on hardware** —
@@ -147,3 +186,10 @@ tracked in the repo.
   don't fire as expected, temporarily log the raw `payload` in
   `handleReport()` before filtering and compare field names against
   what your printer actually sends.
+- **`HmsCodes.h` adds roughly 600 KB to the compiled sketch.** It's all
+  flash (PROGMEM), not RAM, so it doesn't affect the memory note above
+  — but it does need enough flash *app* space. If the sketch fails to
+  fit, pick a board/partition option with a larger app partition (for
+  ESP8266: a flash-size option with little/no filesystem reserved; for
+  ESP32: **Tools → Partition Scheme → "Minimal SPIFFS (1.9MB APP with
+  OTA)"** or similar).
